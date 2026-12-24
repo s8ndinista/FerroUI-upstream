@@ -316,6 +316,7 @@ use std::thread::{self, ThreadId};
 
 #[derive(Default)]
 struct InteropLog {
+    import_error: Option<frames::FrameError>,
     /// The thread and the handle of every import.
     imports: Mutex<Vec<(ThreadId, isize, Option<String>)>>,
     shared_imports: Mutex<Vec<ThreadId>>,
@@ -344,6 +345,10 @@ impl IPlatformRenderInterfaceImportedObject for LoggingImportedImage {
 }
 
 impl IPlatformRenderInterfaceImportedImage for LoggingImportedImage {
+    fn import_error(&self) -> Option<frames::FrameError> {
+        self.log.import_error
+    }
+
     fn snapshot_with_keyed_mutex(&self, _acquire_index: u32, _release_index: u32) -> Arc<crate::platform::SharedBitmapImpl> {
         self.snapshot()
     }
@@ -506,6 +511,40 @@ impl RenderThreadServices {
         // The feature is handed over whole: no clone stays on this thread.
         CompositionInterop::new(&self.compositor, Rc::new(LoggingExternalObjectsFeature { log: log.clone() }))
     }
+}
+
+#[test]
+fn failed_native_import_reports_the_error_before_sampling_and_disposes_once() {
+    let services = RenderThreadServices::new();
+    let surface = services.compositor.create_drawing_surface();
+    let original = Arc::new(TrackingBitmapImpl::default());
+    let initial = surface.update_with_bitmap(&crate::media::imaging::Bitmap::from_impl(original.clone()));
+    services.run_jobs();
+    assert!(initial.is_completed_successfully());
+
+    let log = Arc::new(InteropLog {
+        import_error: Some(frames::FrameError::MissingImporter),
+        ..Default::default()
+    });
+    let imported = services.interop(&log).import_image(
+        Rc::new(PlatformHandle::new(7, Some("Fake"))),
+        PlatformGraphicsExternalImageProperties { width: 1, height: 1, ..Default::default() },
+    );
+    let update = surface.update_async(&*imported);
+    let render_thread = services.run_jobs();
+    let error = imported.import_completed().exception().expect("native import failed");
+    assert_eq!(error.downcast_ref::<frames::FrameError>(), Some(&frames::FrameError::MissingImporter));
+    assert!(Arc::ptr_eq(&error, &update.exception().expect("update must carry the import error")));
+    assert!(log.snapshots.lock().unwrap().is_empty());
+    assert!(!original.is_disposed.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(vec![render_thread], *log.disposals.lock().unwrap());
+
+    let disposed = imported.dispose_async();
+    surface.dispose();
+    services.run_jobs();
+    assert!(disposed.is_completed_successfully());
+    assert_eq!(vec![render_thread], *log.disposals.lock().unwrap());
+    assert!(original.is_disposed.load(std::sync::atomic::Ordering::SeqCst));
 }
 
 #[test]

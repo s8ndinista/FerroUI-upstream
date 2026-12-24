@@ -142,6 +142,10 @@ impl IPlatformRenderInterfaceImportedObject for DmaBufImage {
 }
 
 impl IPlatformRenderInterfaceImportedImage for DmaBufImage {
+    fn import_error(&self) -> Option<FrameError> {
+        self.planes.is_err().then_some(FrameError::MissingImporter)
+    }
+
     fn acquire_shared_bitmap(&self, frame: FrameLease) -> Result<Arc<SharedBitmapImpl>, FrameError> {
         let m = frame.metadata();
         m.validate(MAX_FRAME_SIDE)?;

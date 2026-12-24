@@ -559,7 +559,12 @@ impl IServerGpuImportedObject for ServerImportedGpuImage {
                 return Err(Arc::new(PlatformGraphicsContextLostError) as ServerJobError);
             }
             if let Some(source) = &source {
-                *self.image.borrow_mut() = Some(source.import(&*self.base.feature)?);
+                let image = source.import(&*self.base.feature)?;
+                if let Some(error) = image.import_error() {
+                    image.dispose();
+                    return Err(Arc::new(error) as ServerJobError);
+                }
+                *self.image.borrow_mut() = Some(image);
             }
             Ok(())
         })();

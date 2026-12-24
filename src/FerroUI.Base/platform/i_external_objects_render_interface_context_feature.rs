@@ -102,6 +102,13 @@ pub trait IPlatformRenderInterfaceImportedObject {
 
 /// A GPU image imported into the render context.
 pub trait IPlatformRenderInterfaceImportedImage: IPlatformRenderInterfaceImportedObject {
+    /// A failure already known when the backend returns this image. The
+    /// compositor checks this once on import, before publishing the image.
+    /// Frame-specific checks still belong to `acquire_shared_bitmap`.
+    fn import_error(&self) -> Option<crate::rendering::composition::frames::FrameError> {
+        None
+    }
+
     /// Wrap immutable producer storage without a snapshot. A backend must retain
     /// `frame` through every actual GPU read; unsupported backends fail explicitly.
     fn acquire_shared_bitmap(

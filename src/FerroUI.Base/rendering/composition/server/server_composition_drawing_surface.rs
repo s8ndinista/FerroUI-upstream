@@ -116,16 +116,13 @@ impl ServerCompositionDrawingSurface {
     }
 
     fn perform_sanity_checks(&self, image: &ServerImportedGpuImage) -> UpdateResult {
-        // Failsafe to avoid consuming an image imported with a different context
-        if !image.is_usable(&self.compositor()) {
-            return Err(context_lost());
-        }
-
         match image.base().import_result() {
             // This should never happen, but check for it anyway to avoid a deadlock
             None => Err(std::sync::Arc::new(DrawingSurfaceUpdateError("The import operation is not completed yet"))),
             // Rethrow the import here exception
             Some(Err(error)) => Err(error),
+            // Only a successful import can be checked against the current context.
+            Some(Ok(())) if !image.is_usable(&self.compositor()) => Err(context_lost()),
             Some(Ok(())) => Ok(()),
         }
     }
